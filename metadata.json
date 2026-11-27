@@ -1,0 +1,6 @@
+{
+  "name": "Acervo digital: Rejane de Souza",
+  "description": "Sistema de consulta presencial ao acervo físico do Acervo digital: Rejane de Souza, com pesquisa avançada, avaliações de leitores, sugestões de alunos e painel administrativo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

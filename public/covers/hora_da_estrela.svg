@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 480" width="360" height="480">
+  <defs>
+    <linearGradient id="bg-he" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F5F0E6"/>
+      <stop offset="100%" stop-color="#E7DFCE"/>
+    </linearGradient>
+    <linearGradient id="spine-he" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1C1917" stop-opacity="0.16"/>
+      <stop offset="7%" stop-color="#1C1917" stop-opacity="0.03"/>
+      <stop offset="14%" stop-color="#1C1917" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="360" height="480" fill="url(#bg-he)"/>
+  <rect width="360" height="480" fill="url(#spine-he)"/>
+  <rect x="28" y="28" width="304" height="424" fill="none" stroke="#1C1917" stroke-width="1" opacity="0.25"/>
+  <circle cx="180" cy="205" r="78" fill="#1E3A8A" opacity="0.92"/>
+  <polygon points="180,145 190,192 238,205 190,218 180,265 170,218 122,205 170,192" fill="#F5F0E6"/>
+  <text x="180" y="78" text-anchor="middle" font-family="Georgia, serif" font-size="11" letter-spacing="3.5" fill="#44403C">CLARICE LISPECTOR</text>
+  <text x="180" y="346" text-anchor="middle" font-family="Georgia, serif" font-size="27" font-weight="600" fill="#1C1917">A Hora da Estrela</text>
+  <line x1="130" y1="368" x2="230" y2="368" stroke="#9A3412" stroke-width="1.2"/>
+  <text x="180" y="424" text-anchor="middle" font-family="Georgia, serif" font-size="9" letter-spacing="2.5" fill="#78716C">NOVELA · RIO DE JANEIRO</text>
+</svg>
