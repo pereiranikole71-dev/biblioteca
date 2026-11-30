@@ -14,7 +14,7 @@ import { api } from '../lib/api';
 import { AvailabilityIndicator, BookCover, StarRatingDisplay } from './LibraryComponents';
 
 interface BookDetailViewProps {
-  bookId: number;
+  bookId: string;
   onBack: () => void;
   onSelectCategory: (category: string) => void;
 }

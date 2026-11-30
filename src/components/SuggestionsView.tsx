@@ -12,14 +12,12 @@ import type { BookSuggestion, StudentUser } from '../types';
 import { api } from '../lib/api';
 
 interface SuggestionsViewProps {
-  studentToken: string | null;
   student: StudentUser | null;
-  onStudentAuthenticated: (token: string, student: StudentUser) => void;
-  onStudentLogout: () => void;
+  onStudentAuthenticated: (student: StudentUser) => void;
+  onStudentLogout: () => Promise<void> | void;
 }
 
 export function SuggestionsView({
-  studentToken,
   student,
   onStudentAuthenticated,
   onStudentLogout,
@@ -28,7 +26,7 @@ export function SuggestionsView({
   const [loadingList, setLoadingList] = useState(true);
 
   // Student Account Panel State
-  const [authTab, setAuthTab] = useState<'login' | 'register'>('register');
+  const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regCourse, setRegCourse] = useState('');
@@ -56,14 +54,14 @@ export function SuggestionsView({
       const res = await api.getSuggestions();
       setSuggestions(res.suggestions);
     } catch {
-      // Keep UI responsive if empty
+      // Keep UI responsive
     } finally {
       setLoadingList(false);
     }
   };
 
   useEffect(() => {
-    loadSuggestions();
+    void loadSuggestions();
   }, []);
 
   const handleRegister = async (e: FormEvent) => {
@@ -78,7 +76,7 @@ export function SuggestionsView({
         password: regPassword,
       });
       setRegPassword('');
-      onStudentAuthenticated(res.token, res.student);
+      onStudentAuthenticated(res.student);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Não foi possível criar a conta.');
     } finally {
@@ -96,7 +94,7 @@ export function SuggestionsView({
         password: loginPassword,
       });
       setLoginPassword('');
-      onStudentAuthenticated(res.token, res.student);
+      onStudentAuthenticated(res.student);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'E-mail ou senha inválidos.');
     } finally {
@@ -117,7 +115,7 @@ export function SuggestionsView({
           justification: justification.trim(),
           is_anonymous: !student || isAnonymous,
         },
-        studentToken
+        student
       );
       setBookTitle('');
       setAuthor('');
@@ -150,12 +148,12 @@ export function SuggestionsView({
           Sugestões de Livros e Cadastro de Alunos
         </h1>
         <p className="mt-2 text-sm text-slate-600 max-w-2xl">
-          Crie sua conta com e-mail institucional ou envie sugestões de novos títulos de forma totalmente anônima. Todas as indicações são avaliadas e respondidas pela gerência da biblioteca.
+          Crie sua conta com e-mail institucional e senha ou envie sugestões de novos títulos de forma totalmente anônima. Todas as indicações são avaliadas e respondidas pela gerência da biblioteca.
         </p>
       </div>
 
       <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Column: Student Account (Institutional Email + Password) */}
+        {/* Left Column: Student Account */}
         <div className="lg:col-span-5 space-y-6">
           {student ? (
             <div className="bg-teal-50/70 border border-teal-200 p-6 space-y-4">
@@ -175,7 +173,7 @@ export function SuggestionsView({
                 </div>
                 <button
                   type="button"
-                  onClick={onStudentLogout}
+                  onClick={() => void onStudentLogout()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-teal-200 text-xs font-medium text-slate-700 hover:border-teal-600"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
@@ -187,7 +185,7 @@ export function SuggestionsView({
               </p>
             </div>
           ) : (
-            <div className="bg-white border border-teal-200 p-6">
+            <div className="bg-white border border-teal-200 p-6 space-y-5">
               <div className="flex items-center gap-2 pb-4 border-b border-teal-100">
                 <button
                   type="button"
@@ -222,7 +220,7 @@ export function SuggestionsView({
               </div>
 
               {authTab === 'register' ? (
-                <form onSubmit={handleRegister} className="mt-5 space-y-4">
+                <form onSubmit={handleRegister} className="space-y-4">
                   <div>
                     <h2 className="font-serif text-xl font-semibold text-slate-950">
                       Cadastro de Estudante
@@ -257,6 +255,7 @@ export function SuggestionsView({
                       id="student-email"
                       type="email"
                       required
+                      maxLength={140}
                       value={regEmail}
                       onChange={(e) => setRegEmail(e.target.value)}
                       placeholder="nome@escola.edu.br"
@@ -311,7 +310,7 @@ export function SuggestionsView({
                   </button>
                 </form>
               ) : (
-                <form onSubmit={handleLogin} className="mt-5 space-y-4">
+                <form onSubmit={handleLogin} className="space-y-4">
                   <div>
                     <h2 className="font-serif text-xl font-semibold text-slate-950">
                       Acessar Conta Institucional
@@ -465,12 +464,12 @@ export function SuggestionsView({
                   className="mt-0.5 w-4 h-4 accent-teal-700"
                 />
                 <span>
-                  Enviar esta sugestão de forma anônima (seu nome e e-mail institucional não serão exibidos nem salvos na sugestão).
+                  Enviar esta sugestão de forma anônima (seu nome e identificador não serão exibidos nem salvos na sugestão).
                 </span>
               </label>
             ) : (
               <p className="text-xs text-slate-600 bg-teal-50/50 border border-teal-100 p-3">
-                Sem login, sua sugestão é enviada automaticamente de forma <strong>100% anônima</strong>. Se desejar identificar sua sugestão, faça login ao lado com seu e-mail institucional.
+                Sem login, sua sugestão é enviada automaticamente de forma <strong>100% anônima</strong>. Se desejar identificar sua sugestão, crie uma conta ou entre ao lado com seu e-mail institucional e senha.
               </p>
             )}
 

@@ -9,7 +9,7 @@ interface CatalogViewProps {
   initialCategory: string;
   initialSort: string;
   categories: CategorySummary[];
-  onSelectBook: (bookId: number) => void;
+  onSelectBook: (bookId: string) => void;
 }
 
 const STATUS_OPTIONS = [

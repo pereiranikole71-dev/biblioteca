@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Book, CategorySummary, HighlightsResponse, StudentUser } from './types';
+import { onAuthStateChanged } from 'firebase/auth';
+import type {
+  AdminAuthStatus,
+  Book,
+  CategorySummary,
+  HighlightsResponse,
+  StudentUser,
+} from './types';
+import { auth } from './firebase';
 import { api } from './lib/api';
 import { type AppRoute, Header } from './components/Header';
 import { HomeView } from './components/HomeView';
@@ -10,7 +18,7 @@ import { BookDetailView } from './components/BookDetailView';
 import { AdminView } from './components/AdminView';
 import { LibraryLogo } from './components/LibraryComponents';
 
-function parseHashRoute(): { route: AppRoute; bookId: number | null } {
+function parseHashRoute(): { route: AppRoute; bookId: string | null } {
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (!hash || hash === 'inicio') return { route: 'home', bookId: null };
   if (hash === 'acervo') return { route: 'acervo', bookId: null };
@@ -19,15 +27,15 @@ function parseHashRoute(): { route: AppRoute; bookId: number | null } {
   if (hash === 'sugestoes') return { route: 'sugestoes', bookId: null };
   if (hash === 'regente') return { route: 'regente', bookId: null };
   if (hash.startsWith('livro/')) {
-    const id = Number(hash.slice(6));
-    if (Number.isInteger(id) && id > 0) {
+    const id = hash.slice(6).trim();
+    if (/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
       return { route: 'livro', bookId: id };
     }
   }
   return { route: 'home', bookId: null };
 }
 
-function toHash(route: AppRoute, bookId?: number | null): string {
+function toHash(route: AppRoute, bookId?: string | null): string {
   if (route === 'home') return '#/';
   if (route === 'livro' && bookId) return `#/livro/${bookId}`;
   return `#/${route}`;
@@ -36,7 +44,7 @@ function toHash(route: AppRoute, bookId?: number | null): string {
 export default function App() {
   const initial = parseHashRoute();
   const [route, setRoute] = useState<AppRoute>(initial.route);
-  const [selectedBookId, setSelectedBookId] = useState<number | null>(initial.bookId);
+  const [selectedBookId, setSelectedBookId] = useState<string | null>(initial.bookId);
 
   // Catalog filter handoffs
   const [catalogQuery, setCatalogQuery] = useState('');
@@ -50,9 +58,14 @@ export default function App() {
   const [loadingPublic, setLoadingPublic] = useState(true);
   const [publicError, setPublicError] = useState<string | null>(null);
 
-  // Admin & Student auth tokens held strictly in React memory (never localStorage/sessionStorage)
-  const [adminToken, setAdminToken] = useState<string | null>(null);
-  const [studentToken, setStudentToken] = useState<string | null>(null);
+  // Firebase Auth state for Admin & Student
+  const [authLoading, setAuthLoading] = useState(true);
+  const [adminAuthStatus, setAdminAuthStatus] = useState<AdminAuthStatus>({
+    needsSetup: false,
+    authenticated: false,
+    unauthorizedEmail: null,
+    admin: null,
+  });
   const [studentUser, setStudentUser] = useState<StudentUser | null>(null);
 
   const loadPublicData = useCallback(async () => {
@@ -77,7 +90,39 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    loadPublicData();
+    void loadPublicData();
+  }, [loadPublicData]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setAuthLoading(true);
+      try {
+        const adminStatus = await api.getAdminAuthStatus(user);
+        setAdminAuthStatus(adminStatus);
+
+        if (!user) {
+          setStudentUser(null);
+          return;
+        }
+
+        if (adminStatus.authenticated) {
+          setStudentUser(null);
+          const seededNow = await api.ensureInitialCatalogSeeded();
+          if (seededNow) {
+            void loadPublicData();
+          }
+        } else {
+          const studentProfile = await api.loadStudentProfile(user);
+          setStudentUser(studentProfile);
+        }
+      } catch (err) {
+        console.error('Auth state synchronization error:', err);
+      } finally {
+        setAuthLoading(false);
+      }
+    });
+
+    return () => unsubscribe();
   }, [loadPublicData]);
 
   useEffect(() => {
@@ -91,7 +136,7 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  const navigate = (nextRoute: AppRoute, bookId?: number | null) => {
+  const navigate = (nextRoute: AppRoute, bookId?: string | null) => {
     const nextHash = toHash(nextRoute, bookId);
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
@@ -122,15 +167,26 @@ export default function App() {
     navigate('acervo');
   };
 
-  const handleSelectBook = (bookId: number) => {
+  const handleSelectBook = (bookId: string) => {
     navigate('livro', bookId);
+  };
+
+  const handleLogout = async () => {
+    await api.logout();
+    setAdminAuthStatus((prev) => ({
+      needsSetup: prev.needsSetup,
+      authenticated: false,
+      unauthorizedEmail: null,
+      admin: null,
+    }));
+    setStudentUser(null);
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-slate-900">
       <Header
         currentRoute={route}
-        isAdminAuthenticated={Boolean(adminToken)}
+        isAdminAuthenticated={adminAuthStatus.authenticated}
         onNavigate={(r) => {
           if (r === 'acervo') {
             handleOpenCatalogWithSort('recent');
@@ -179,16 +235,9 @@ export default function App() {
 
         {route === 'sugestoes' && (
           <SuggestionsView
-            studentToken={studentToken}
             student={studentUser}
-            onStudentAuthenticated={(token, student) => {
-              setStudentToken(token);
-              setStudentUser(student);
-            }}
-            onStudentLogout={() => {
-              setStudentToken(null);
-              setStudentUser(null);
-            }}
+            onStudentAuthenticated={(student) => setStudentUser(student)}
+            onStudentLogout={handleLogout}
           />
         )}
 
@@ -202,10 +251,11 @@ export default function App() {
 
         {route === 'regente' && (
           <AdminView
-            token={adminToken}
-            onAuthenticated={(token) => setAdminToken(token)}
-            onLogout={() => setAdminToken(null)}
-            onCatalogMutated={loadPublicData}
+            authStatus={adminAuthStatus}
+            authLoading={authLoading}
+            onAdminAuthenticated={(status) => setAdminAuthStatus(status)}
+            onLogout={handleLogout}
+            onCatalogMutated={() => void loadPublicData()}
           />
         )}
       </main>

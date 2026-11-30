@@ -7,7 +7,7 @@ export type ModerationMode = 'auto' | 'manual';
 export type SuggestionStatus = 'Em análise' | 'Aprovada' | 'Já no acervo' | 'Recusada';
 
 export interface Book {
-  id: number;
+  id: string;
   title: string;
   author: string;
   publisher: string;
@@ -19,8 +19,6 @@ export interface Book {
   synopsis: string;
   cover_url: string;
   status: BookStatus;
-  shelf_location: string;
-  edition: string;
   language: string;
   featured: boolean;
   avg_rating: number;
@@ -30,8 +28,8 @@ export interface Book {
 }
 
 export interface Review {
-  id: number;
-  book_id: number;
+  id: string;
+  book_id: string;
   book_title?: string;
   reviewer_name: string;
   rating: number;
@@ -91,16 +89,17 @@ export interface AdminDashboardResponse {
 
 export interface AdminAuthStatus {
   needsSetup: boolean;
-  envConfigured: boolean;
   authenticated: boolean;
+  unauthorizedEmail: string | null;
   admin: {
-    username: string;
+    uid: string;
+    email: string;
     displayName: string;
   } | null;
 }
 
 export interface StudentUser {
-  id: number;
+  id: string;
   name: string;
   email: string;
   grade_or_course: string;
@@ -108,10 +107,9 @@ export interface StudentUser {
 }
 
 export interface BookSuggestion {
-  id: number;
+  id: string;
   is_anonymous: boolean;
   display_author: string;
-  student_email?: string | null;
   book_title: string;
   author: string;
   category: string;

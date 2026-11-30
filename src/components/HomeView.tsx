@@ -9,7 +9,7 @@ interface HomeViewProps {
   error: string | null;
   onSearch: (query: string) => void;
   onSelectCategory: (category: string) => void;
-  onSelectBook: (bookId: number) => void;
+  onSelectBook: (bookId: string) => void;
   onNavigateCatalog: (sort?: string) => void;
   onNavigateCategories: () => void;
   onNavigateSuggestions: () => void;

@@ -1,0 +1,369 @@
+{
+  "entities": {
+    "Book": {
+      "title": "Book",
+      "description": "Obra catalogada no acervo físico da biblioteca.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Título completo do livro."
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Nome do autor ou autora."
+        },
+        "publisher": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Editora da obra."
+        },
+        "publicationYear": {
+          "type": "integer",
+          "description": "Ano de publicação."
+        },
+        "pages": {
+          "type": "integer",
+          "description": "Número de páginas."
+        },
+        "isbn": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Código ISBN, quando disponível."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Categoria temática principal."
+        },
+        "genre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Gênero literário."
+        },
+        "synopsis": {
+          "type": "string",
+          "minLength": 15,
+          "maxLength": 4000,
+          "description": "Sinopse completa do livro."
+        },
+        "coverUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150000,
+          "description": "Caminho, URL ou imagem comprimida da capa."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Disponível", "Emprestado", "Indisponível"],
+          "description": "Status físico da obra no acervo."
+        },
+        "language": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Idioma da obra."
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Se o livro aparece nos destaques da página inicial."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de cadastro no acervo."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da última atualização."
+        }
+      },
+      "required": [
+        "title",
+        "author",
+        "publisher",
+        "publicationYear",
+        "pages",
+        "isbn",
+        "category",
+        "genre",
+        "synopsis",
+        "coverUrl",
+        "status",
+        "language",
+        "featured",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Avaliação por estrelas e comentário de leitor sobre um livro.",
+      "type": "object",
+      "properties": {
+        "bookId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID do documento do livro avaliado."
+        },
+        "bookTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Título do livro no momento da avaliação."
+        },
+        "reviewerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nome do leitor."
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Nota de 1 a 5 estrelas."
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1500,
+          "description": "Comentário do leitor."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Aprovada", "Pendente", "Oculta"],
+          "description": "Estado de moderação da avaliação."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de envio da avaliação."
+        }
+      },
+      "required": [
+        "bookId",
+        "bookTitle",
+        "reviewerName",
+        "rating",
+        "comment",
+        "status",
+        "createdAt"
+      ]
+    },
+    "BookSuggestion": {
+      "title": "BookSuggestion",
+      "description": "Sugestão de novo livro enviada por alunos (anônima ou identificada) com resposta da gerência.",
+      "type": "object",
+      "properties": {
+        "isAnonymous": {
+          "type": "boolean",
+          "description": "Indica se o autor optou pelo envio anônimo."
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID do estudante quando identificado, ou vazio quando anônimo."
+        },
+        "displayAuthor": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nome exibido publicamente (Sugestão Anônima ou nome do aluno)."
+        },
+        "bookTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200,
+          "description": "Título da obra sugerida."
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Autor da obra sugerida."
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Categoria sugerida."
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500,
+          "description": "Justificativa da sugestão."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Em análise", "Aprovada", "Já no acervo", "Recusada"],
+          "description": "Situação da análise pela gerência."
+        },
+        "managerReply": {
+          "type": "string",
+          "maxLength": 1500,
+          "description": "Resposta oficial da gerência da biblioteca."
+        },
+        "repliedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da resposta da gerência."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de envio da sugestão."
+        }
+      },
+      "required": [
+        "isAnonymous",
+        "studentId",
+        "displayAuthor",
+        "bookTitle",
+        "author",
+        "category",
+        "justification",
+        "status",
+        "managerReply",
+        "createdAt"
+      ]
+    },
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Perfil privado do aluno cadastrado com e-mail institucional.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do usuário autenticado."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nome completo do aluno."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 140,
+          "description": "E-mail institucional do aluno."
+        },
+        "gradeOrCourse": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Turma ou curso."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data do cadastro."
+        }
+      },
+      "required": ["uid", "name", "email", "gradeOrCourse", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registro de regentes autorizados a gerenciar o acervo.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do administrador."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 140,
+          "description": "E-mail do regente."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nome de exibição do regente."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de registro."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt"]
+    },
+    "LibrarySettings": {
+      "title": "LibrarySettings",
+      "description": "Configurações globais de moderação da biblioteca.",
+      "type": "object",
+      "properties": {
+        "moderationMode": {
+          "type": "string",
+          "enum": ["auto", "manual"],
+          "description": "Modo de publicação das avaliações dos leitores."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Última atualização."
+        }
+      },
+      "required": ["moderationMode", "updatedAt"]
+    },
+    "AdminBootstrap": {
+      "title": "AdminBootstrap",
+      "description": "Marcador único de inicialização que sela o cadastro inicial de regente.",
+      "type": "object",
+      "properties": {
+        "initialized": {
+          "type": "boolean",
+          "description": "Indica que o primeiro regente foi cadastrado no banco."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da inicialização."
+        }
+      },
+      "required": ["initialized", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Catálogo público de livros físicos da biblioteca."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Avaliações e comentários dos leitores vinculados aos livros."
+    },
+    "/suggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/BookSuggestion" },
+      "description": "Sugestões de aquisição enviadas por estudantes e respostas da gerência."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Dados cadastrais privados dos estudantes autenticados."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Lista de administradores (regentes) autorizados."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/LibrarySettings" },
+      "description": "Configurações globais da biblioteca ('library' e marcador único 'adminBootstrap')."
+    }
+  }
+}

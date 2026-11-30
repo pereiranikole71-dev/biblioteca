@@ -1,4 +1,4 @@
-import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Edit3,
@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Upload,
@@ -24,13 +25,14 @@ import type {
   ReviewStatus,
   SuggestionStatus,
 } from '../types';
-import { api } from '../lib/api';
+import { api, compressCoverToDataUrl } from '../lib/api';
 import { BookCover, StarRatingDisplay } from './LibraryComponents';
 
 interface AdminViewProps {
-  token: string | null;
-  onAuthenticated: (token: string, admin: { username: string; displayName: string }) => void;
-  onLogout: () => void;
+  authStatus: AdminAuthStatus;
+  authLoading: boolean;
+  onAdminAuthenticated: (status: AdminAuthStatus) => void;
+  onLogout: () => Promise<void> | void;
   onCatalogMutated: () => void;
 }
 
@@ -69,17 +71,14 @@ const EMPTY_BOOK_FORM: BookFormState = {
 };
 
 export function AdminView({
-  token,
-  onAuthenticated,
+  authStatus,
+  authLoading,
+  onAdminAuthenticated,
   onLogout,
   onCatalogMutated,
 }: AdminViewProps) {
-  const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-
-  // Login / First-run setup form
-  const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -92,17 +91,18 @@ export function AdminView({
   const [reviews, setReviews] = useState<Review[]>([]);
   const [suggestions, setSuggestions] = useState<BookSuggestion[]>([]);
   const [suggestionDrafts, setSuggestionDrafts] = useState<
-    Record<number, { status: SuggestionStatus; reply: string }>
+    Record<string, { status: SuggestionStatus; reply: string }>
   >({});
   const [reviewFilter, setReviewFilter] = useState<string>('Todas');
   const [moderationMode, setModerationMode] = useState<ModerationMode>('auto');
   const [bookSearch, setBookSearch] = useState('');
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
 
   // Book Create / Edit Modal
   const [editorOpen, setEditorOpen] = useState(false);
-  const [editingBookId, setEditingBookId] = useState<number | null>(null);
+  const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [bookForm, setBookForm] = useState<BookFormState>(EMPTY_BOOK_FORM);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [savingBook, setSavingBook] = useState(false);
@@ -110,62 +110,41 @@ export function AdminView({
 
   // Confirmation Dialog
   const [confirmDelete, setConfirmDelete] = useState<
-    | { type: 'book'; id: number; label: string }
-    | { type: 'review'; id: number; label: string }
-    | { type: 'suggestion'; id: number; label: string }
+    | { type: 'book'; id: string; label: string }
+    | { type: 'review'; id: string; label: string }
+    | { type: 'suggestion'; id: string; label: string }
     | null
   >(null);
 
-  const checkAuth = async () => {
-    setAuthLoading(true);
-    try {
-      const status = await api.getAuthStatus(token);
-      setAuthStatus(status);
-      if (token && !status.authenticated) {
-        onLogout();
-      }
-    } catch {
-      setAuthStatus({ needsSetup: false, envConfigured: false, authenticated: false, admin: null });
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    checkAuth();
-  }, [token]);
-
-  const loadWorkspaceData = async () => {
-    if (!token) return;
+  const loadWorkspaceData = useCallback(async () => {
+    if (!authStatus.authenticated) return;
+    setLoadingWorkspace(true);
     setWorkspaceError(null);
     try {
-      const [dashData, booksData, reviewsData, suggestionsData] = await Promise.all([
-        api.getAdminDashboard(token),
-        api.getAdminBooks(token),
-        api.getAdminReviews(token, reviewFilter),
-        api.getAdminSuggestions(token),
-      ]);
-      setDashboard(dashData);
-      setModerationMode(dashData.moderationMode);
-      setBooks(booksData.books);
-      setReviews(reviewsData.reviews);
-      setSuggestions(suggestionsData.suggestions);
+      const data = await api.getAdminWorkspaceData(reviewFilter);
+      setDashboard(data.dashboard);
+      setModerationMode(data.dashboard.moderationMode);
+      setBooks(data.books);
+      setReviews(data.reviews);
+      setSuggestions(data.suggestions);
 
-      const drafts: Record<number, { status: SuggestionStatus; reply: string }> = {};
-      for (const s of suggestionsData.suggestions) {
+      const drafts: Record<string, { status: SuggestionStatus; reply: string }> = {};
+      for (const s of data.suggestions) {
         drafts[s.id] = { status: s.status, reply: s.manager_reply || '' };
       }
       setSuggestionDrafts(drafts);
     } catch (err) {
       setWorkspaceError(err instanceof Error ? err.message : 'Erro ao carregar dados do painel.');
+    } finally {
+      setLoadingWorkspace(false);
     }
-  };
+  }, [authStatus.authenticated, reviewFilter]);
 
   useEffect(() => {
-    if (token && authStatus?.authenticated) {
-      loadWorkspaceData();
+    if (authStatus.authenticated) {
+      void loadWorkspaceData();
     }
-  }, [token, authStatus?.authenticated, reviewFilter]);
+  }, [authStatus.authenticated, loadWorkspaceData]);
 
   const handleBootstrapSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -176,16 +155,19 @@ export function AdminView({
     }
     setAuthSubmitting(true);
     try {
-      const res = await api.bootstrapAdmin({
-        username: username.trim().toLowerCase(),
+      const status = await api.bootstrapAdmin({
         displayName: displayName.trim(),
+        email: email.trim().toLowerCase(),
         password,
       });
       setPassword('');
       setConfirmPassword('');
-      onAuthenticated(res.token, res.admin);
+      onAdminAuthenticated(status);
+      onCatalogMutated();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Não foi possível criar a conta do regente.');
+      setAuthError(
+        err instanceof Error ? err.message : 'Não foi possível cadastrar o regente.'
+      );
     } finally {
       setAuthSubmitting(false);
     }
@@ -196,14 +178,15 @@ export function AdminView({
     setAuthError(null);
     setAuthSubmitting(true);
     try {
-      const res = await api.loginAdmin({
-        username: username.trim().toLowerCase(),
+      const status = await api.loginAdmin({
+        email: email.trim().toLowerCase(),
         password,
       });
       setPassword('');
-      onAuthenticated(res.token, res.admin);
+      onAdminAuthenticated(status);
+      onCatalogMutated();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Credenciais inválidas.');
+      setAuthError(err instanceof Error ? err.message : 'E-mail ou senha inválidos.');
     } finally {
       setAuthSubmitting(false);
     }
@@ -239,20 +222,14 @@ export function AdminView({
 
   const handleCoverFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !token) return;
+    if (!file) return;
     setFormError(null);
     setUploadingCover(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Falha ao ler o arquivo selecionado.'));
-        reader.readAsDataURL(file);
-      });
-      const res = await api.uploadCover(token, file.name, dataUrl);
-      setBookForm((prev) => ({ ...prev, cover_url: res.url }));
+      const compressedDataUrl = await compressCoverToDataUrl(file);
+      setBookForm((prev) => ({ ...prev, cover_url: compressedDataUrl }));
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Erro ao enviar imagem de capa.');
+      setFormError(err instanceof Error ? err.message : 'Erro ao processar imagem de capa.');
     } finally {
       setUploadingCover(false);
     }
@@ -260,7 +237,6 @@ export function AdminView({
 
   const handleSaveBook = async (e: FormEvent) => {
     e.preventDefault();
-    if (!token) return;
     setFormError(null);
     setSavingBook(true);
 
@@ -272,10 +248,10 @@ export function AdminView({
 
     try {
       if (editingBookId) {
-        await api.updateBook(token, editingBookId, payload);
+        await api.updateBook(editingBookId, payload);
         setActionNotice(`Obra "${bookForm.title}" atualizada no acervo.`);
       } else {
-        await api.createBook(token, payload);
+        await api.createBook(payload);
         setActionNotice(`Obra "${bookForm.title}" cadastrada no acervo.`);
       }
       setEditorOpen(false);
@@ -288,10 +264,9 @@ export function AdminView({
     }
   };
 
-  const handleQuickStatusChange = async (bookId: number, status: BookStatus) => {
-    if (!token) return;
+  const handleQuickStatusChange = async (bookId: string, status: BookStatus) => {
     try {
-      await api.updateBookStatus(token, bookId, status);
+      await api.updateBookStatus(bookId, status);
       setActionNotice('Disponibilidade atualizada no catálogo público.');
       await loadWorkspaceData();
       onCatalogMutated();
@@ -300,10 +275,9 @@ export function AdminView({
     }
   };
 
-  const handleReviewStatusChange = async (reviewId: number, status: ReviewStatus) => {
-    if (!token) return;
+  const handleReviewStatusChange = async (reviewId: string, status: ReviewStatus) => {
     try {
-      await api.updateReviewStatus(token, reviewId, status);
+      await api.updateReviewStatus(reviewId, status);
       setActionNotice(`Avaliação marcada como "${status}".`);
       await loadWorkspaceData();
       onCatalogMutated();
@@ -313,12 +287,11 @@ export function AdminView({
   };
 
   const handleToggleModerationMode = async (nextMode: ModerationMode) => {
-    if (!token) return;
     try {
-      const res = await api.updateSettings(token, nextMode);
-      setModerationMode(res.moderationMode);
+      const savedMode = await api.updateSettings(nextMode);
+      setModerationMode(savedMode);
       setActionNotice(
-        res.moderationMode === 'manual'
+        savedMode === 'manual'
           ? 'Moderação prévia ativada: novas avaliações passarão por aprovação do regente.'
           : 'Publicação direta ativada: novas avaliações são exibidas imediatamente.'
       );
@@ -327,12 +300,11 @@ export function AdminView({
     }
   };
 
-  const handleSaveSuggestionResponse = async (suggestionId: number) => {
-    if (!token) return;
+  const handleSaveSuggestionResponse = async (suggestionId: string) => {
     const draft = suggestionDrafts[suggestionId];
     if (!draft) return;
     try {
-      await api.updateAdminSuggestion(token, suggestionId, {
+      await api.updateAdminSuggestion(suggestionId, {
         status: draft.status,
         manager_reply: draft.reply.trim(),
       });
@@ -344,16 +316,16 @@ export function AdminView({
   };
 
   const handleConfirmDelete = async () => {
-    if (!token || !confirmDelete) return;
+    if (!confirmDelete) return;
     try {
       if (confirmDelete.type === 'book') {
-        await api.deleteBook(token, confirmDelete.id);
+        await api.deleteBook(confirmDelete.id);
         setActionNotice(`Livro "${confirmDelete.label}" removido permanentemente do acervo.`);
       } else if (confirmDelete.type === 'review') {
-        await api.deleteReview(token, confirmDelete.id);
+        await api.deleteReview(confirmDelete.id);
         setActionNotice('Comentário excluído permanentemente.');
       } else {
-        await api.deleteAdminSuggestion(token, confirmDelete.id);
+        await api.deleteAdminSuggestion(confirmDelete.id);
         setActionNotice('Sugestão removida permanentemente.');
       }
       setConfirmDelete(null);
@@ -368,63 +340,71 @@ export function AdminView({
   if (authLoading) {
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16 text-sm text-slate-500">
-        Verificando credenciais administrativas...
+        Verificando credenciais administrativas no banco de dados...
       </div>
     );
   }
 
-  // Unauthenticated View: Setup or Login
-  if (!token || !authStatus?.authenticated) {
-    const isSetup = Boolean(authStatus?.needsSetup);
+  // Unauthenticated View: First-Run Registration or Email/Password Login
+  if (!authStatus.authenticated) {
+    const isSetup = authStatus.needsSetup;
 
     return (
       <div className="max-w-lg mx-auto px-4 sm:px-6 py-16">
-        <div className="bg-white border border-teal-200 p-8">
-          <div className="flex items-center gap-2.5 text-teal-700 mb-3">
+        <div className="bg-white border border-teal-200 p-8 space-y-5">
+          <div className="flex items-center gap-2.5 text-teal-700">
             <Lock className="w-5 h-5" aria-hidden="true" />
             <span className="text-xs font-mono uppercase tracking-widest">
-              {isSetup ? 'Configuração Inicial' : 'Acesso Restrito'}
+              {isSetup ? 'Cadastro Inicial' : 'Acesso Restrito'}
             </span>
           </div>
 
-          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-slate-950">
-            {isSetup ? 'Cadastrar Regente da Biblioteca' : 'Área Administrativa do Regente'}
-          </h1>
-          <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-            {isSetup
-              ? 'Defina o usuário e a senha do regente responsável pela gestão do acervo, disponibilidade, avaliações e sugestões dos alunos.'
-              : 'Informe seu login e senha de regente para gerenciar livros, responder sugestões de alunos e moderar comentários.'}
-          </p>
+          <div>
+            <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-slate-950">
+              {isSetup ? 'Cadastrar Regente da Biblioteca' : 'Área Administrativa do Regente'}
+            </h1>
+            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+              {isSetup
+                ? 'Nenhum regente foi cadastrado ainda. Preencha os dados abaixo para salvar seu usuário e senha no banco de dados e inicializar o acervo.'
+                : 'Informe o e-mail e a senha do regente cadastrados para gerenciar livros, disponibilidade física, avaliações e sugestões dos alunos.'}
+            </p>
+          </div>
+
+          {!isSetup && authStatus.unauthorizedEmail && (
+            <div className="p-4 bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
+              <div className="flex items-start gap-2 font-semibold">
+                <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>Sessão atual de estudante sem permissão administrativa</span>
+              </div>
+              <p>
+                Você está conectado como <span className="font-mono">{authStatus.unauthorizedEmail}</span>. Entre abaixo com as credenciais do regente para acessar o painel.
+              </p>
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-amber-300 text-amber-900 font-medium hover:bg-amber-100"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Sair da conta atual</span>
+              </button>
+            </div>
+          )}
 
           <form
             onSubmit={isSetup ? handleBootstrapSubmit : handleLoginSubmit}
-            className="mt-6 space-y-4"
+            className="space-y-4"
           >
-            <div>
-              <label htmlFor="admin-username" className="block text-xs font-medium text-slate-700 mb-1.5">
-                Usuário de acesso
-              </label>
-              <input
-                id="admin-username"
-                type="text"
-                required
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={authStatus?.envConfigured ? 'regente' : 'Ex.: regente'}
-                className="w-full h-10 px-3 bg-teal-50/30 border border-teal-200 text-sm text-slate-900 focus:outline-none focus:border-teal-600"
-              />
-            </div>
-
             {isSetup && (
               <div>
                 <label htmlFor="admin-display" className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Nome completo do regente
+                  Nome completo do regente *
                 </label>
                 <input
                   id="admin-display"
                   type="text"
                   required
+                  minLength={2}
+                  maxLength={80}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Ex.: Rejane de Souza"
@@ -434,18 +414,35 @@ export function AdminView({
             )}
 
             <div>
+              <label htmlFor="admin-email" className="block text-xs font-medium text-slate-700 mb-1.5">
+                E-mail de acesso *
+              </label>
+              <input
+                id="admin-email"
+                type="email"
+                required
+                maxLength={140}
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="regente@biblioteca.edu.br"
+                className="w-full h-10 px-3 bg-teal-50/30 border border-teal-200 text-sm text-slate-900 focus:outline-none focus:border-teal-600"
+              />
+            </div>
+
+            <div>
               <label htmlFor="admin-password" className="block text-xs font-medium text-slate-700 mb-1.5">
-                Senha
+                Senha *
               </label>
               <input
                 id="admin-password"
                 type="password"
                 required
-                minLength={isSetup ? 8 : 1}
+                minLength={6}
                 autoComplete={isSetup ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={isSetup ? 'Mínimo de 8 caracteres' : 'Digite sua senha'}
+                placeholder={isSetup ? 'Mínimo de 6 caracteres' : 'Digite sua senha'}
                 className="w-full h-10 px-3 bg-teal-50/30 border border-teal-200 text-sm text-slate-900 focus:outline-none focus:border-teal-600"
               />
             </div>
@@ -453,13 +450,13 @@ export function AdminView({
             {isSetup && (
               <div>
                 <label htmlFor="admin-confirm" className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Confirmar senha
+                  Confirmar senha *
                 </label>
                 <input
                   id="admin-confirm"
                   type="password"
                   required
-                  minLength={8}
+                  minLength={6}
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -470,7 +467,7 @@ export function AdminView({
             )}
 
             {authError && (
-              <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-900">
+              <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-900 leading-relaxed">
                 {authError}
               </div>
             )}
@@ -481,9 +478,9 @@ export function AdminView({
               className="w-full py-2.5 px-4 bg-teal-700 text-white text-sm font-medium hover:bg-teal-800 disabled:opacity-60 transition-colors"
             >
               {authSubmitting
-                ? 'Validando...'
+                ? 'Processando...'
                 : isSetup
-                ? 'Salvar credenciais e entrar'
+                ? 'Cadastrar regente e entrar'
                 : 'Entrar no painel'}
             </button>
           </form>
@@ -510,7 +507,9 @@ export function AdminView({
         <div>
           <p className="text-xs font-mono uppercase tracking-widest text-teal-700 inline-flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Sessão Autenticada · {authStatus.admin?.displayName}</span>
+            <span>
+              Sessão Autenticada · {authStatus.admin?.displayName} ({authStatus.admin?.email})
+            </span>
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold text-slate-950">
             Painel Administrativo do Regente
@@ -528,7 +527,7 @@ export function AdminView({
           </button>
           <button
             type="button"
-            onClick={onLogout}
+            onClick={() => void onLogout()}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-teal-200 text-slate-700 text-xs font-medium hover:border-teal-600 transition-colors whitespace-nowrap shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
@@ -581,6 +580,10 @@ export function AdminView({
         <div className="mt-5 p-3.5 bg-red-50 border border-red-200 text-xs text-red-900">
           {workspaceError}
         </div>
+      )}
+
+      {loadingWorkspace && !dashboard && (
+        <div className="py-12 text-sm text-slate-500">Carregando dados do acervo no Firestore...</div>
       )}
 
       {/* TAB 1: DASHBOARD */}
@@ -669,7 +672,7 @@ export function AdminView({
         </div>
       )}
 
-      {/* TAB 2: ACERVO MANAGEMENT (without shelf_location / edition) */}
+      {/* TAB 2: ACERVO MANAGEMENT */}
       {tab === 'acervo' && (
         <div className="mt-8 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -731,7 +734,7 @@ export function AdminView({
                         aria-label={`Disponibilidade de ${book.title}`}
                         value={book.status}
                         onChange={(e) =>
-                          handleQuickStatusChange(book.id, e.target.value as BookStatus)
+                          void handleQuickStatusChange(book.id, e.target.value as BookStatus)
                         }
                         className="h-9 px-2.5 bg-teal-50/40 border border-teal-200 text-xs font-medium text-slate-900 focus:outline-none focus:border-teal-600"
                       >
@@ -785,7 +788,7 @@ export function AdminView({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => handleToggleModerationMode('auto')}
+                onClick={() => void handleToggleModerationMode('auto')}
                 className={`px-3 py-1.5 text-xs font-medium border ${
                   moderationMode === 'auto'
                     ? 'bg-teal-700 text-white border-teal-700'
@@ -796,7 +799,7 @@ export function AdminView({
               </button>
               <button
                 type="button"
-                onClick={() => handleToggleModerationMode('manual')}
+                onClick={() => void handleToggleModerationMode('manual')}
                 className={`px-3 py-1.5 text-xs font-medium border ${
                   moderationMode === 'manual'
                     ? 'bg-teal-700 text-white border-teal-700'
@@ -863,7 +866,7 @@ export function AdminView({
                     {rev.status !== 'Aprovada' && (
                       <button
                         type="button"
-                        onClick={() => handleReviewStatusChange(rev.id, 'Aprovada')}
+                        onClick={() => void handleReviewStatusChange(rev.id, 'Aprovada')}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-teal-300 text-xs font-medium text-teal-800 hover:bg-teal-50"
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
@@ -873,7 +876,7 @@ export function AdminView({
                     {rev.status !== 'Oculta' && (
                       <button
                         type="button"
-                        onClick={() => handleReviewStatusChange(rev.id, 'Oculta')}
+                        onClick={() => void handleReviewStatusChange(rev.id, 'Oculta')}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-100"
                       >
                         <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
@@ -911,14 +914,16 @@ export function AdminView({
             </div>
           ) : (
             suggestions.map((sug) => {
-              const draft = suggestionDrafts[sug.id] || { status: sug.status, reply: sug.manager_reply || '' };
+              const draft = suggestionDrafts[sug.id] || {
+                status: sug.status,
+                reply: sug.manager_reply || '',
+              };
               return (
                 <div key={sug.id} className="bg-white border border-teal-200 p-6 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="text-xs text-slate-500">
-                        {sug.display_author}
-                        {sug.student_email ? ` (${sug.student_email})` : ''} ·{' '}
+                        {sug.display_author} ·{' '}
                         <span className="tabular-nums">
                           {new Date(sug.created_at).toLocaleDateString('pt-BR')}
                         </span>
@@ -983,6 +988,7 @@ export function AdminView({
                       </label>
                       <input
                         type="text"
+                        maxLength={1500}
                         value={draft.reply}
                         onChange={(e) =>
                           setSuggestionDrafts((prev) => ({
@@ -998,7 +1004,7 @@ export function AdminView({
                     <div className="md:col-span-2">
                       <button
                         type="button"
-                        onClick={() => handleSaveSuggestionResponse(sug.id)}
+                        onClick={() => void handleSaveSuggestionResponse(sug.id)}
                         className="w-full h-10 inline-flex items-center justify-center gap-1.5 bg-teal-700 text-white text-xs font-medium hover:bg-teal-800 transition-colors"
                       >
                         <Send className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1013,7 +1019,7 @@ export function AdminView({
         </div>
       )}
 
-      {/* BOOK CREATE / EDIT MODAL (without shelf_location / edition) */}
+      {/* BOOK CREATE / EDIT MODAL */}
       {editorOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto"
@@ -1065,7 +1071,7 @@ export function AdminView({
                   <div>
                     <label className="inline-flex items-center gap-2 px-3 py-2 bg-white border border-teal-200 text-xs font-medium text-slate-700 hover:border-teal-600 cursor-pointer">
                       <Upload className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
-                      <span>{uploadingCover ? 'Enviando capa...' : 'Enviar imagem do computador (PNG, JPG, WEBP)'}</span>
+                      <span>{uploadingCover ? 'Otimizando imagem...' : 'Enviar imagem do computador (PNG, JPG, WEBP)'}</span>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
@@ -1086,6 +1092,7 @@ export function AdminView({
                     id="book-title"
                     type="text"
                     required
+                    maxLength={200}
                     value={bookForm.title}
                     onChange={(e) => setBookForm((prev) => ({ ...prev, title: e.target.value }))}
                     className="w-full h-10 px-3 bg-teal-50/30 border border-teal-200 text-sm focus:outline-none focus:border-teal-600"
@@ -1099,6 +1106,7 @@ export function AdminView({
                     id="book-author"
                     type="text"
                     required
+                    maxLength={160}
                     value={bookForm.author}
                     onChange={(e) => setBookForm((prev) => ({ ...prev, author: e.target.value }))}
                     className="w-full h-10 px-3 bg-teal-50/30 border border-teal-200 text-sm focus:outline-none focus:border-teal-600"
@@ -1112,6 +1120,7 @@ export function AdminView({
                     id="book-publisher"
                     type="text"
                     required
+                    maxLength={160}
                     value={bookForm.publisher}
                     onChange={(e) => setBookForm((prev) => ({ ...prev, publisher: e.target.value }))}
                     className="w-full h-10 px-3 bg-teal-50/30 border border-teal-200 text-sm focus:outline-none focus:border-teal-600"
@@ -1159,6 +1168,7 @@ export function AdminView({
                     id="book-category"
                     type="text"
                     required
+                    maxLength={80}
                     value={bookForm.category}
                     onChange={(e) => setBookForm((prev) => ({ ...prev, category: e.target.value }))}
                     className="w-full h-10 px-3 bg-teal-50/30 border border-teal-200 text-sm focus:outline-none focus:border-teal-600"
@@ -1172,6 +1182,7 @@ export function AdminView({
                     id="book-genre"
                     type="text"
                     required
+                    maxLength={80}
                     value={bookForm.genre}
                     onChange={(e) => setBookForm((prev) => ({ ...prev, genre: e.target.value }))}
                     className="w-full h-10 px-3 bg-teal-50/30 border border-teal-200 text-sm focus:outline-none focus:border-teal-600"
@@ -1184,6 +1195,7 @@ export function AdminView({
                   <input
                     id="book-isbn"
                     type="text"
+                    maxLength={40}
                     value={bookForm.isbn}
                     onChange={(e) => setBookForm((prev) => ({ ...prev, isbn: e.target.value }))}
                     placeholder="978-85-..."
@@ -1214,6 +1226,7 @@ export function AdminView({
                   <input
                     id="book-lang"
                     type="text"
+                    maxLength={60}
                     value={bookForm.language}
                     onChange={(e) => setBookForm((prev) => ({ ...prev, language: e.target.value }))}
                     className="w-full h-10 px-3 bg-teal-50/30 border border-teal-200 text-sm focus:outline-none focus:border-teal-600"
@@ -1229,6 +1242,7 @@ export function AdminView({
                   id="book-synopsis"
                   required
                   minLength={15}
+                  maxLength={4000}
                   rows={4}
                   value={bookForm.synopsis}
                   onChange={(e) => setBookForm((prev) => ({ ...prev, synopsis: e.target.value }))}
@@ -1302,7 +1316,7 @@ export function AdminView({
               </button>
               <button
                 type="button"
-                onClick={handleConfirmDelete}
+                onClick={() => void handleConfirmDelete()}
                 className="px-4 py-2 bg-red-700 text-white text-xs font-medium hover:bg-red-800"
               >
                 Sim, excluir

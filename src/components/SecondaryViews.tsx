@@ -71,7 +71,7 @@ export function TopRatedView({
 }: {
   books: Book[];
   loading: boolean;
-  onSelectBook: (bookId: number) => void;
+  onSelectBook: (bookId: string) => void;
 }) {
   const ratedBooks = books.filter((b) => b.review_count > 0);
 

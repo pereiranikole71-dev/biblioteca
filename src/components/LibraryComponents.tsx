@@ -137,7 +137,7 @@ export function BookCard({
   onSelect,
 }: {
   book: Book;
-  onSelect: (bookId: number) => void;
+  onSelect: (bookId: string) => void;
 }) {
   return (
     <article className="group flex flex-col bg-white rounded-xl border border-teal-100/90 overflow-hidden shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-400 hover:shadow-md">
